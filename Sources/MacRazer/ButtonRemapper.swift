@@ -334,7 +334,8 @@ final class ButtonRemapper: ObservableObject, @unchecked Sendable {
     /// `dockSwipes`: by default the session's own (`DockSwipeOutput.system`), but only when
     /// actions are posted for real too. A test that catches the actions (`actionEmitter`)
     /// never reaches the session: it passes its own recorder, or has no swipes follow the
-    /// pointer. `privateKeys` likewise: the mouse's own by default, none for such a test.
+    /// pointer. Nor does one that doesn't: `system` is nil under XCTest. `privateKeys`: the
+    /// mouse's own by default, none for a test that catches the actions.
     init(defaults: UserDefaults = .standard, actionEmitter: ((RemapAction) -> Void)? = nil,
          dockSwipes: DockSwipeOutput? = nil,
          clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
