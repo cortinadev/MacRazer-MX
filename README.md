@@ -439,8 +439,10 @@ stops acting on the DPI button and reports it as "private keys" in HID input rep
   it when something else ends the hold first (a disconnect, driver mode lost, a pause, another
   button). Only the DPI button on the Cobra has Hold: any other button's press without a swipe
   is its Click. A gesture saved before Hold existed reads with Hold on None.
-- **Other software actions** on the DPI button (a media key, Double Click, a key the mouse
-  can't type) fire on the short press. A long press does nothing for them.
+- **Other software actions** on the DPI button (a media key, Double Click, Launchpad, a key
+  the mouse can't type) fire on the short press, and on a long press as soon as the mouse
+  recognises it, about a second in, while you still hold the button: once, and not again
+  when you let go.
 - **Functions the mouse carries out itself** in normal mode (an onboard keyboard shortcut or
   mouse button in entry `0x60`, or DPI Cycle) still work, with or without the app, and don't
   need driver mode.
