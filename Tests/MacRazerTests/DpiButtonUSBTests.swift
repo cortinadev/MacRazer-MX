@@ -470,4 +470,116 @@ final class DpiButtonUSBTests: XCTestCase {
         XCTAssertFalse(source.isRunning, "the dongle has no keys")
         XCTAssertEqual(r.currentDpiDriverModeNeed, .none)
     }
+
+    // MARK: What changed over Bluetooth holds on the cable
+
+    /// A remapper on the cable in driver mode, its DPI button doing `action`, its keys from
+    /// `source`, its actions and DPI cycles counted, and its dock swipes recorded.
+    private final class Caught {
+        var actions: [RemapAction] = []
+        var dpiCycles = 0
+        var frames: [DockSwipe.Frame] = []
+        var now: TimeInterval = 1000
+    }
+
+    private func cableRemapper(_ caught: Caught, action: RemapAction?, source: FakeSource,
+                               name: String = #function) -> ButtonRemapper {
+        let swipes = DockSwipeOutput(send: { caught.frames.append($0) },
+                                     scale: { DockSwipe.Scale(horizontal: 0.001, vertical: 0.002) })
+        let r = ButtonRemapper(defaults: defaults(name), actionEmitter: { caught.actions.append($0) },
+                               dockSwipes: swipes, clock: { caught.now }, privateKeys: source)
+        r.onDpiCycleRequest = { caught.dpiCycles += 1 }
+        r.setActiveDevice("COBRA-CABLE", deviceID: cable)
+        if let action { r.saveDpiSoftwareAction(action) }
+        r.dpiDriverModeChanged(.engaged)
+        return r
+    }
+
+    /// The pointer moving with no button down, 10 ms after the last event: the swipe of a hold.
+    private func move(_ r: ButtonRemapper, _ caught: Caught, dy: Int64) {
+        caught.now += 0.01
+        let event = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: .zero,
+                            mouseButton: .left)!
+        event.setIntegerValueField(.mouseEventDeltaY, value: dy)
+        _ = r.handle(type: .mouseMoved, event: event)
+    }
+
+    /// An action that isn't a gesture fires on the cable as over Bluetooth: on a short press,
+    /// and on a long press once, as the long key comes down, not again at its release.
+    func testOnTheCableALongPressFiresAnActionThatIsntAGestureOnce() {
+        let caught = Caught()
+        let source = FakeSource()
+        let mute = RemapAction.mediaKey(code: 7, name: "Mute")
+        let r = cableRemapper(caught, action: mute, source: source)
+        XCTAssertEqual(source.starts, [cable])
+        source.send(keys.short, down: true)
+        source.send(keys.short, down: false)
+        XCTAssertEqual(caught.actions, [mute])
+        source.send(keys.long, down: true)
+        XCTAssertEqual(caught.actions, [mute, mute], "as the long press is recognised")
+        XCTAssertNil(r.gestureHold)
+        source.send(keys.long, down: false)
+        XCTAssertEqual(caught.actions, [mute, mute], "not again at the release")
+        XCTAssertEqual(caught.dpiCycles, 0)
+    }
+
+    /// Gesture… on the cable makes the same new gesture as over Bluetooth, which in this fork
+    /// clicks None, as `newDpiGesture` does on every link: a short press does nothing and the
+    /// DPI stage stays where it is. It is saved at once, as nothing is written to the entry
+    /// over USB. Choosing Gesture… again keeps a Click set to DPI Cycle, which a short press
+    /// then carries out through MacRazer (`cycleUSBStage` on this link), as the firmware
+    /// doesn't cycle DPI in driver mode there either.
+    func testOnTheCableANewGestureClicksNone() {
+        let caught = Caught()
+        let source = FakeSource()
+        let r = cableRemapper(caught, action: nil, source: source)
+        r.lookAtPermissionsForTesting(granted: true)
+        XCTAssertTrue(r.makeDpiGesture(controller: MouseController()))
+        XCTAssertEqual(r.dpiCycleSoftwareAction, r.newDpiGesture)
+        XCTAssertEqual(r.gestureBindings(for: ButtonRemapper.dpiButton)?.click, .passthrough)
+        XCTAssertEqual(r.gestureBindings(for: ButtonRemapper.dpiButton)?.hold, .passthrough)
+        source.send(keys.short, down: true)
+        source.send(keys.short, down: false)
+        source.send(keys.long, down: true)
+        source.send(keys.long, down: false)
+        XCTAssertEqual(caught.dpiCycles, 0, "neither press changes the DPI stage")
+        XCTAssertEqual(caught.actions, [])
+
+        var onDpiCycle = GestureBindings.defaults(click: .dpiCycle)
+        onDpiCycle.up = .mediaKey(code: 16, name: "Play / Pause")
+        r.saveDpiSoftwareAction(.gesture(onDpiCycle))
+        XCTAssertTrue(r.makeDpiGesture(controller: MouseController()))
+        XCTAssertEqual(r.dpiCycleSoftwareAction, .gesture(onDpiCycle), "kept as it was")
+        source.send(keys.short, down: true)
+        source.send(keys.short, down: false)
+        XCTAssertEqual(caught.dpiCycles, 1, "a short press on DPI Cycle cycles DPI")
+        source.send(keys.long, down: true)
+        source.send(keys.long, down: false)
+        XCTAssertEqual(caught.dpiCycles, 1, "a long press let go in place is Hold, on None")
+    }
+
+    /// Unplugging the cable during a swipe cancels it: the watcher's release of the long key
+    /// for a device that went away (`deviceGone`) is no release of the button, so the Dock
+    /// snaps back rather than finishing by the hand's last speed, and nothing fires. The same
+    /// swipe let go of normally ends.
+    func testOnTheCableAnUnplugDuringASwipeCancelsIt() {
+        for gone in [true, false] {
+            let caught = Caught()
+            let source = FakeSource()
+            let r = cableRemapper(caught, action: .gesture(.defaults(click: .dpiCycle)), source: source,
+                                  name: "\(#function)-\(gone)")
+            source.send(keys.long, down: true)
+            move(r, caught, dy: -30)
+            move(r, caught, dy: -30)
+            XCTAssertEqual(caught.frames.map(\.phase), [.began, .changed], "Mission Control, up")
+            r.handlePrivateKey(PrivateKeyEvent(code: keys.long, isDown: false, deviceGone: gone))
+            XCTAssertNil(r.gestureHold)
+            XCTAssertEqual(caught.frames.last?.phase, gone ? .cancelled : .ended)
+            XCTAssertEqual(caught.frames.last?.progress ?? 0, -0.12, accuracy: 1e-9)
+            if gone { XCTAssertEqual(caught.frames.last?.velocity, 0) }
+            XCTAssertEqual(caught.frames.count, 3, "once")
+            XCTAssertEqual(caught.actions, [])
+            XCTAssertEqual(caught.dpiCycles, 0)
+        }
+    }
 }
