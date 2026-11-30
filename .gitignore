@@ -16,3 +16,6 @@ reference/openrazer/
 # Local battery history store (generated at runtime)
 battery-history.json
 dist/
+
+# Local notes for Claude Code (not part of the project)
+CLAUDE.md
