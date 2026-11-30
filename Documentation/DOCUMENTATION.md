@@ -966,7 +966,7 @@ Buttons page offers.
   control) and reports 4 and 5 as 15-byte arrays in Generic Desktop collections of usage 0.
   `PrivateKeyInterface.matching(productID:)` asks IOKit for Razer's USB vendor, the exact
   product id and that collection; `accepts` checks each device again before
-  `DpiPrivateKeyWatcher` opens it. The product id has to be one the registry lists with private
+  `DpiPrivateKeyWatcher` listens to its reports. The product id has to be one the registry lists with private
   keys, because a Huntsman V2 Tenkeyless keyboard (`0x026B`) declares the same collection:
   the collection alone would let a keyboard in. `declaresPrivateKeys` is the collection test.
   The pointer interface, which reports at the polling rate, is never opened. Other reports of

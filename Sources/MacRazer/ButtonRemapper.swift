@@ -1461,9 +1461,11 @@ final class ButtonRemapper: ObservableObject, @unchecked Sendable {
     }
 
     func dpiCycleLabel(for binding: BLEProtocol.DPIButtonBinding) -> String {
-        // On a mouse with private keys the entry stays DPI Cycle under an action of MacRazer's.
-        if supportsDpiPrivateKeys, let action = dpiCycleSoftwareAction,
-           binding == .dpiCycle || binding == .softwareBridge {
+        // On a mouse with private keys a saved action means driver mode, and in driver mode the
+        // entry isn't run, whatever it holds. The entry can hold something other than DPI Cycle
+        // under a saved action: one saved on the cable, where no entry is written, is loaded
+        // over Bluetooth too. So the label names what a press does.
+        if supportsDpiPrivateKeys, let action = dpiCycleSoftwareAction {
             return action.label + " (MacRazer)"
         }
         if binding == .softwareBridge {
