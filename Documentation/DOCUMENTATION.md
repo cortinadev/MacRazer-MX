@@ -642,7 +642,10 @@ described here.
    swipe's `began`, or another end, stops the repeats still waiting. `ButtonRemapper` keeps the
    last frame of an open swipe (`openDockSwipe`) and `gestureHold`'s `didSet` cancels it on
    every reset that ends a hold, so the Dock is never left halfway; the ends that finish a swipe
-   send theirs first.
+   send theirs first. Quitting is one of those resets: `applicationWillTerminate` calls
+   `cancelGesture()`, so a quit or an update's relaunch mid-swipe snaps it back (a crash or a
+   force quit still can't). A remapper made for tests (`actionEmitter` set) never posts to the
+   session: it takes a recording `DockSwipeOutput`, or has none.
   - **macOS 27 without the calls.** When one of the private calls is missing,
    `DockSwipe.method` is nil, `DockSwipe.isSupported` is false, `DockSwipeOutput.system` returns
    nil, no tracker is made, and the four presets are the keyboard shortcuts above, firing once
