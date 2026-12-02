@@ -287,9 +287,6 @@ final class ButtonRemapper: ObservableObject, @unchecked Sendable {
     /// starts over either way, and none is left once no tap is coming back.
     private var swallowedPresses: Set<Int> = []
     private var dpiBridgeReadRequested = false
-    /// The one write of the DPI button's entry per connection that no choice on the page asked
-    /// for has been tried: F20 put back on a mouse that lost it (`shouldRestoreDpiBridge`), or
-    /// DPI Cycle put back where a private-key mouse still holds F20 (`shouldClearDpiBridge`).
     private var dpiBridgeRestoreAttempted = false
     private var dpiObservers = Set<AnyCancellable>()
     private let defaults: UserDefaults
@@ -1304,11 +1301,10 @@ final class ButtonRemapper: ObservableObject, @unchecked Sendable {
     /// events only while a software action is saved; ordinary users keep a mouse-only tap.
     ///
     /// What reaches the mouse from here: connecting, waking and opening the page only read the
-    /// DPI button's entry. The writes of it not chosen on the page are the restore below, which
-    /// puts F20 back after a fresh read shows the Basilisk lost it, and only while a software
-    /// action is saved, which happens only after a write of F20 read back; and, on a mouse with
-    /// private keys, DPI Cycle written back once over an F20 an earlier MacRazer left there
-    /// (`shouldClearDpiBridge`). Driver mode is `MouseController`'s to write and take back.
+    /// DPI button's entry. The one write of it not chosen on the page is the restore below,
+    /// which puts F20 back after a fresh read shows the Basilisk lost it, and only while a
+    /// software action is saved, which happens only after a write of F20 read back. Driver mode
+    /// is `MouseController`'s to write and take back.
     func observeDpiCycle(controller: MouseController) {
         dpiObservers.removeAll()
         onDpiDriverModeWanted = { [weak controller] wanted in controller?.setDpiDriverModeWanted(wanted) }
@@ -1363,18 +1359,9 @@ final class ButtonRemapper: ObservableObject, @unchecked Sendable {
                 let (binding, bluetooth) = bindingState
                 guard let self else { return }
                 self.confirmDpiBridge(binding: bluetooth ? binding : nil)
-                guard let controller, connected, bluetooth, self.supportsDpiButtonBinding,
-                      !updating, error == nil else { return }
-                if self.shouldClearDpiBridge(binding: binding, connected: connected, bluetooth: bluetooth,
-                                             alreadyAttempted: self.dpiBridgeRestoreAttempted) {
-                    // Through the same checked write as a choice on the page. The saved action
-                    // stays: driver mode carries it out now. A refusal shows its error on the
-                    // page and changes nothing else.
-                    self.dpiBridgeRestoreAttempted = true
-                    controller.setDpiCycleButtonBinding(.dpiCycle)
-                    return
-                }
-                guard self.shouldRestoreDpiBridge(binding: binding,
+                guard let controller, connected, bluetooth, self.usesDpiBridge,
+                      !updating, error == nil,
+                      self.shouldRestoreDpiBridge(binding: binding,
                                                   connected: connected,
                                                   bluetooth: bluetooth,
                                                   alreadyAttempted: self.dpiBridgeRestoreAttempted),
@@ -1401,15 +1388,6 @@ final class ButtonRemapper: ObservableObject, @unchecked Sendable {
         // reconnect), and restoring then would write before the fresh read.
         usesDpiBridge && connected && bluetooth && !alreadyAttempted
             && binding != nil && binding != .softwareBridge && dpiCycleSoftwareAction != nil
-    }
-
-    /// A mouse with private keys never uses F20. One read holding it, left by a MacRazer from
-    /// before driver mode, gets DPI Cycle back, once per connection, so that with MacRazer
-    /// closed the button cycles DPI again. Whatever action is saved: F20 does nothing for it
-    /// here, and DPI Cycle is what the entry holds under one.
-    func shouldClearDpiBridge(binding: BLEProtocol.DPIButtonBinding?, connected: Bool,
-                              bluetooth: Bool, alreadyAttempted: Bool) -> Bool {
-        supportsDpiPrivateKeys && connected && bluetooth && !alreadyAttempted && binding == .softwareBridge
     }
 
     /// Writes `binding` to the mouse, and once it reads back, saves `softwareAction` as what

@@ -132,17 +132,16 @@ expect rough edges until 1.0.
   and when MacRazer MX quits, while the mouse is connected, and no longer to a mouse that just
   reconnected: the mode doesn't outlast a disconnect. If it crashes or is killed, the DPI
   button does nothing until the mouse sleeps, reconnects or is switched off and on, or until
-  the app runs again and finds driver mode left over, which it then gives back. If the mouse
-  still holds the old F20 binding in entry 0x60, the factory DPI-cycle block is written back
-  once. The Buttons page says where it stands. On hardware, a trace captured the mode write
-  being accepted and read back, the link staying stable, the two keys behaving as described
-  and normal mode restored on quit. The finished feature was then used on a Cobra: hold and
-  swipe, the short press doing Click, the software DPI cycle one stage per press, the periodic
-  check over about an hour and normal mode restored at quit. The fix for the wake came from a
-  trace and hasn't been tried on the mouse yet. Not yet tried: the Hold slot, App Exposé and
-  the side-button gesture. The device-mode key and the private-key report format were learned
-  from the documentation of OpenRazer, OpenSnek, OpenSynapse and ergo-control; no code from
-  them is used.
+  the app runs again and finds driver mode left over, which it then gives back. The Buttons
+  page says where it stands. On hardware, a trace captured the mode write being accepted and
+  read back, the link staying stable, the two keys behaving as described and normal mode
+  restored on quit. The finished feature was then used on a Cobra: hold and swipe, the short
+  press doing Click, the software DPI cycle one stage per press, the periodic check over about
+  an hour and normal mode restored at quit. The fix for the wake came from a trace and hasn't
+  been tried on the mouse yet. Not yet tried: the Hold slot, App Exposé and the side-button
+  gesture. The device-mode key and the private-key report format were learned from the
+  documentation of OpenRazer, OpenSnek, OpenSynapse and ergo-control; no code from them is
+  used.
 - **The Cobra HyperSpeed's DPI button on its USB cable.** Plugged in by cable (0x00DA), the DPI
   button takes the same actions and gestures as over Bluetooth, through the same driver mode,
   set up, checked and given back the same way. As over Bluetooth, an action that isn't a
@@ -241,6 +240,18 @@ expect rough edges until 1.0.
   Cycle, the button's own function: the section offers that as Restore DPI Cycle, so the button
   is never stuck with it (covered by unit tests, not tried on a mouse). It reads the entry back
   after, and says plainly if the mouse didn't take the change.
+- **The app no longer rewrites the Cobra's DPI button entry on its own.** Earlier builds of
+  the fork wrote DPI Cycle back, once per connection, over an F20 left in the Cobra
+  HyperSpeed's entry 0x60 by a build from before driver mode, without it being chosen. Now the
+  app only reads that entry, and writes it only when you pick a choice in the DPI button's
+  menu, as on every other mouse. A Cobra that still holds F20 keeps it. While driver mode is
+  on the entry isn't run, so the button's action works as before. In normal mode (the app
+  closed, no action set, a permission missing) a short press types F20 instead of cycling DPI.
+  With no action set the menu shows "MacRazer action (choose…)". To put DPI Cycle back, choose
+  DPI Cycle (default) in the DPI button's menu with the mouse on Bluetooth, which also clears
+  the button's action. Any other choice in that menu replaces the F20 too, except reopening
+  the gesture the button already has. The cable can't do it: there the entry is never read or
+  written. Not tried on a mouse that still holds F20.
 
 ### Fixed
 - **The device test can now confirm lighting on mice without brightness.** The Pro Click V2

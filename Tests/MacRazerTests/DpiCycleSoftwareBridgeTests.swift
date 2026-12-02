@@ -139,35 +139,6 @@ final class DpiCycleSoftwareBridgeTests: XCTestCase {
         }
     }
 
-    /// An F20 an earlier MacRazer left on the Cobra's entry gets DPI Cycle back, once per
-    /// connection and only after a read of the mouse shows it there, so that with MacRazer
-    /// closed the button cycles DPI again. Never on the Basilisk, whose bridge F20 is.
-    func testAnF20LeftOnTheCobraIsClearedOncePerConnection() {
-        let (remapper, _) = remapper()
-        remapper.setActiveDevice("COBRA-BT", deviceID: 0x00DC)
-        for action: RemapAction? in [nil, .gesture(.defaults(for: ButtonRemapper.dpiButton))] {
-            remapper.saveDpiSoftwareAction(action)
-            XCTAssertTrue(remapper.shouldClearDpiBridge(binding: .softwareBridge, connected: true,
-                                                        bluetooth: true, alreadyAttempted: false))
-            XCTAssertFalse(remapper.shouldClearDpiBridge(binding: .softwareBridge, connected: true,
-                                                         bluetooth: true, alreadyAttempted: true), "once")
-            XCTAssertFalse(remapper.shouldClearDpiBridge(binding: .softwareBridge, connected: false,
-                                                         bluetooth: true, alreadyAttempted: false))
-            for binding: BLEProtocol.DPIButtonBinding? in [nil, .dpiCycle, .back, .keyboardShortcut(hidUsage: 0x06, modifiers: 0x08)] {
-                XCTAssertFalse(remapper.shouldClearDpiBridge(binding: binding, connected: true,
-                                                             bluetooth: true, alreadyAttempted: false),
-                               binding?.label ?? "not read")
-            }
-        }
-        remapper.setActiveDevice("PM2533", deviceID: 0x00BA)
-        remapper.saveDpiSoftwareAction(.doubleClick)
-        XCTAssertFalse(remapper.shouldClearDpiBridge(binding: .softwareBridge, connected: true,
-                                                     bluetooth: true, alreadyAttempted: false))
-        XCTAssertTrue(remapper.shouldRestoreDpiBridge(binding: .dpiCycle, connected: true,
-                                                      bluetooth: true, alreadyAttempted: false),
-                      "the Basilisk's restore is as before")
-    }
-
     // MARK: Reading before writing
 
     /// A read of entry 0x60 in the function-table layout the Cobra answers 0x04 and 0x05 in:

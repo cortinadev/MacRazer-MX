@@ -499,9 +499,14 @@ How driver mode is handled:
   until the mouse sleeps, reconnects or is switched off and on, or until MacRazer MX runs again.
   A run that does not need driver mode reads the mode once, about 10 seconds after the mouse
   answers, and writes normal mode back if it finds driver mode left over.
-- **The old F20 binding.** If the mouse still holds F20 in entry `0x60`, left by an earlier
-  version, the app writes the factory DPI-cycle block back once per connection. Under a Cobra
-  action the entry holds DPI Cycle, so the button cycles DPI again with the app closed.
+- **The old F20 binding.** A Cobra that still holds F20 in entry `0x60`, left by a build from
+  before driver mode, keeps it: the app never writes the entry unless you pick a choice in the
+  DPI button's menu. In driver mode the entry isn't run, so the button's action still works;
+  in normal mode (the app closed, no action set, a permission missing) a short press types F20
+  instead of cycling DPI. To put the factory function back, connect over Bluetooth and choose
+  **DPI Cycle (default)** in the DPI button's menu, which also clears the button's action. Any
+  other choice there replaces the F20 too, except reopening the gesture the button already
+  has. Not tried on a mouse that still holds F20.
 
 How the rest works (both mice):
 

@@ -1120,9 +1120,17 @@ Buttons page offers.
   (`DpiDriverModeBook`'s `.checkLeftover` step, from the poll, once the connection has answered
   for `leftoverCheckDelay`, 10 s): one read of the mode, and normal mode written back only if it
   reads 3.
-- **The old F20 binding.** If a read finds entry `0x60` holding F20 on a mouse with private keys
-  (left by a build from before driver mode), `shouldClearDpiBridge` allows one write of the
-  factory DPI-cycle block per connection (`dpiBridgeRestoreAttempted`), whatever action is saved.
+- **The old F20 binding.** A read that finds entry `0x60` holding F20 (`.softwareBridge`) on a
+  mouse with private keys (left by a build from before driver mode) writes nothing: the only
+  write of the entry no choice asked for is the Basilisk's restore (`shouldRestoreDpiBridge`,
+  gated on `usesDpiBridge`). Driver mode doesn't run the entry, so a saved action still works;
+  in normal mode a short press types F20, which the tap never captures on such a mouse
+  (`shouldCaptureKeyboard`). With no action saved the menu reads "MacRazer action (choose…)"
+  (`dpiCycleLabel`). DPI Cycle (default) writes the factory block over it through
+  `configureDpiCycle`, since the entry doesn't already read `.dpiCycle`, and clears the saved
+  action; any other choice replaces F20 too, except Gesture… on a button that already has a
+  gesture (`makeDpiGesture` writes nothing then). Only over Bluetooth: on the cable the entry
+  is never read or written (`DpiButtonSection.driverModeOnly`).
 - **Permissions.** Accessibility (the tap, for the hold's pointer moves and the actions) plus
   Input Monitoring (the report callbacks). Accessibility granted while the app runs is picked
   up without a relaunch (step 1). Input Monitoring granted while it runs takes effect once
