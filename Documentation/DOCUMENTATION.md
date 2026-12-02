@@ -658,12 +658,32 @@ described here.
    (`SWIPE attached ...`, with the signed progress, the velocity and the Natural scrolling
    setting). The macOS 27 method has been tried on a real Mac: macOS 27.2.1 with a Cobra
    HyperSpeed over Bluetooth, where the Spaces and Mission Control swipes follow the pointer.
-  - **App Exposé needs the Dock's trackpad gesture.** The Dock ignores an App Exposé swipe while
-   System Settings › Trackpad › More Gestures › App Exposé is off, as it is out of the box
-   (`showAppExposeGestureEnabled` in `com.apple.dock`). So `dockSwipeTracker(for:)` asks
-   `DockSwipeOutput.appExposeEnabled` (`DockGestures.appExposeEnabled`, read fresh at every
-   hold) and, while it is off, takes App Exposé out of the slots (`SystemSwipeSlots.removing`):
-   it is then the ⌃↓ shortcut, fired once at 50 points.
+  - **Each swipe needs the Dock's trackpad gesture.** The Dock ignores a swipe while its
+   gesture in System Settings › Trackpad › More Gestures is off: App Exposé's did nothing on
+   macOS 26.3 with it off (as it is out of the box), and Mission Control's and the Spaces' did
+   nothing on macOS 27.2.1 with theirs off. So `dockSwipeTracker(for:)` asks
+   `DockSwipeOutput.enabled(_:)` once for each swipe the slots hold, at every hold, and takes
+   each one that is off out of the slots (`SystemSwipeSlots.removing`): that slot is then its
+   shortcut (⌃↑, ⌃↓, ⌃← or ⌃→), fired once at 50 points by the discrete swipe. With all of
+   them off there is no tracker. The app's `enabled` is `DockGestures.isEnabled(_:)`, which
+   reads the settings fresh each time the way the macOS 27.2.1 Dock does (seen in its
+   binary). Mission Control: `showMissionControlGestureEnabled` in `com.apple.dock`, on unless
+   stored as off (`isOn(_:unset: true)`). App Exposé: `showAppExposeGestureEnabled` in
+   `com.apple.dock`, off unless stored as on. Both Spaces: Swipe between full-screen
+   applications, stored as `com.apple.trackpad.threeFingerHorizSwipeGesture` and
+   `com.apple.trackpad.fourFingerHorizSwipeGesture` in the global domain for this Mac only
+   (`kCFPreferencesCurrentHost`, what `defaults -currentHost read -g` shows), and on when
+   either is 2 (`fullScreenSwipe`; 1 is swiping between pages, 0 off), as the Dock decides
+   (`swipesBetweenSpaces`). A key never written counts as off, as in the Dock, so with both
+   unwritten the Spaces are shortcuts. The trackpad's own domains
+   (`com.apple.AppleMultitouchTrackpad`, `com.apple.driver.AppleBluetoothMultitouch.trackpad`)
+   hold the same choice as `TrackpadThreeFingerHorizSwipeGesture` and
+   `TrackpadFourFingerHorizSwipeGesture`, but the Dock doesn't read those. An earlier Dock may
+   read these differently or not gate the swipes on them at all; there, and wherever this
+   reading is wrong the safe way, a swipe whose gesture is off only loses following the
+   pointer, as its shortcut still works. Tests never read this Mac's settings: a
+   `DockSwipeOutput` made without `enabled` takes every swipe as on, and the tests that need
+   one off pass their own.
   - **The defaults.** Space Right left and Space Left right, so the desktop moves with the
    pointer as on a trackpad, and Launchpad down, a discrete action: the vertical axis is mixed,
    so moving down from the start fires Launchpad once at 50 points, while a swipe up taken back
@@ -672,9 +692,12 @@ described here.
    pointer for horizontal swipes, and a vertical swipe was driven. App Exposé as a swipe did
    nothing there with its trackpad gesture off, hence the fallback above. The constants (the
    scale, the dead zone) have not been tuned. On macOS 27.2.1 (Cobra HyperSpeed over Bluetooth)
-   the Spaces and Mission Control swipes follow the pointer with the attached method. Not yet
-   tried on macOS 27: App Exposé as a swipe with its trackpad gesture on, and Natural scrolling
-   turned off. An independent review measured no leak building 200,000 attached events.
+   the Spaces and Mission Control swipes follow the pointer with the attached method, and did
+   nothing with Mission Control and Swipe between full-screen applications turned off in More
+   Gestures. The fallback to their shortcuts then is covered by unit tests, not yet tried on
+   the mouse. Not yet tried on macOS 27: App Exposé as a swipe with its trackpad gesture on,
+   and Natural scrolling turned off. An independent review measured no leak building 200,000
+   attached events.
   - **Turning it off** (`ButtonRemapper.systemSwipesFollowPointer`, `RemapView`'s checkbox titled
    `followPointerToggleTitle`, "Mission Control and Spaces follow the pointer"). On by default.
    Off, `dockSwipeTracker(for:)` returns nil, so no tracker is made and the four presets are
@@ -877,7 +900,13 @@ a repeated frame changes nothing.
    `MouseController.setDpiDriverModeWanted(_:)` through `onDpiDriverModeWanted`, once per change.
    It runs on every change of device, action or tap, and wherever the permissions are looked at
    (`refreshAccessibility`: the Buttons page appearing, the popover opening, the app becoming
-   active, Re-check). macOS says nothing when a permission is granted, so while the need is
+   active, Re-check), and reads Input Monitoring live each time (`readInputMonitoring`, through
+   the `inputMonitoring` closure the remapper is made with, so tests count the reads). The
+   page's status line and its Input Monitoring and Reopen buttons ask for the need on every
+   redraw (`currentDpiDriverModeNeed`), so they go by that last read (`inputMonitoringGranted`,
+   published so the page redraws when it changes) rather than a system call per redraw; before
+   any look has read it, the page reads it once on the spot. macOS says nothing when a
+   permission is granted, so while the need is
    `accessibility` or `inputMonitoring` and the mouse is connected
    (`DpiDriverModeNeed.rechecksPermissions(paused:)`, published as `waitsForPermission`), a
    main-run-loop timer calls `refreshAccessibility` every `permissionRecheckInterval` (3 s). It
@@ -918,8 +947,10 @@ a repeated frame changes nothing.
      mouse button's click) fires the **Hold** slot once, at the release (`perform`, so Hold on
      `.dpiCycle` cycles too). Only the long key's own release fires it: every reset sets
      `gestureHold` to nil first, and the release `PrivateKeyTracker.sourceGone` makes up when
-     the HID device goes away (a disconnect) is marked `PrivateKeyEvent.deviceGone`, which ends
-     the hold (`endGesture(trigger:released: false)`) without firing it.
+     the HID device goes away (a disconnect, or the cable unplugged) is marked
+     `PrivateKeyEvent.deviceGone`, which is a reset too (`endGesture(trigger:released: false)`):
+     the hold ends without firing anything and an open swipe is cancelled, as on any hold that
+     ends early, rather than ended by the hand's last speed, since the button may still be down.
    - short key down, with a gesture: the Click slot runs (`perform`). When it is `.dpiCycle`
      (DPI Cycle), `onDpiCycleRequest` calls `MouseController.cycleDpiStage()`: it reads the
      stage table, writes `nextStage()` and publishes the new stage, because in driver mode the
@@ -930,9 +961,11 @@ a repeated frame changes nothing.
      re-created gesture kept changing DPI). One saved before DPI Cycle was its own case has
      `{"passthrough":{}}` and keeps None; one saved with Click on `{"dpiCycle":{}}` keeps it;
      one saved before Hold has no `hold` key and reads Hold as None.
-   - short key down, any other action: `apply`s it. A long press does nothing for those.
-     `.dpiCycle` as the whole action, or in any gesture of another button or mouse, reaches
-     `apply`, which leaves it inert.
+   - short key down, any other action: `apply`s it. Long key down, any other action: `apply`s
+     it too, once per long press, as the firmware recognises it (the first the button is heard
+     of one, about a second in, while it is still held); the long key's release does nothing
+     for it, a disconnect's (`deviceGone`) included. `.dpiCycle` as the whole action, or in any
+     gesture of another button or mouse, reaches `apply`, which leaves it inert.
    - the short key's release and any other code do nothing.
 5. `RemapView` says it: `gestureEditorExplanation(longPress:)` and `dpiButtonHelpText(privateKeys:)`
    describe holding until the gesture starts, a short press doing Click and holding without
@@ -1000,7 +1033,11 @@ Buttons page offers.
   firmware mouse functions, and `dpiButtonHelpText(privateKeys:onboardEntry:)` says that on a
   cable every choice but DPI Cycle needs MacRazer running with Accessibility and Input
   Monitoring. On the cable DPI Cycle (default) is the firmware's, and it is the only choice
-  that leaves driver mode off.
+  that leaves driver mode off. Gesture… saves `newDpiGesture` (Click and Hold on None) the
+  same way, and the keys go through the same `handlePrivateKey` and `endGesture` as over
+  Bluetooth: an action that isn't a gesture fires once on the long key's press, and the long
+  key's release for a watched interface that went away (`deviceGone`, the cable unplugged)
+  cancels an open swipe (`DpiButtonUSBTests`).
 - **The software DPI cycle.** In driver mode the firmware stops stepping DPI, so a short press
   on DPI Cycle is MacRazer's (`MouseController.cycleDpiStage`). Over Bluetooth it writes the
   next stage of the table. Over USB the current DPI is separate from the stage table and the
@@ -1138,11 +1175,19 @@ leaves the button cycling DPI and says so in plain words (`dpiDriverModeErrorTex
  look at the slot in use, so on any other profile the write throws
  `DPIButtonEntryError.otherProfileInUse(slot)` and nothing is read or written. A mouse that
  doesn't answer is treated as being on profile 1.
- 1. The entry is read first. Nothing is written unless the read succeeds and parses. A reply
- that isn't a read of entry 0x60, or holds something that isn't a `DPIButtonBinding` (a macro,
- a profile switch), throws `DPIButtonEntryError.unrecognized`. With the function-table layout
- and flag 0, a factory block other than DPI Cycle throws `.notTheDpiButton`. With flag 1 the
- second block is a HyperShift layer and says nothing, so only the current block is checked.
+ 1. The entry is read first. Nothing is written unless the read succeeds and parses, with one
+ exception below. A reply that isn't laid out as a read of entry 0x60 throws
+ `DPIButtonEntryError.unrecognized`. An entry that is the DPI button's by everything the read
+ can tell but holds something that isn't a `DPIButtonBinding` (a macro, a profile switch,
+ another app's function) throws `.unknownFunction`. With the function-table layout and flag 0,
+ a factory block other than DPI Cycle throws `.notTheDpiButton`. With flag 1 the second block
+ is a HyperShift layer and says nothing, so only the current block is checked. The exception:
+ DPI Cycle is written over `.unknownFunction`, and nothing else is, so the button is never
+ stuck with something MacRazer can't undo. The page offers that write as **Restore DPI
+ Cycle** beside the error (`MouseController.offersDpiCycleRestore`,
+ `dpiCycleButtonRestorable`), since the menu needs a read it understands. On the Basilisk V3
+ X's short layout (`01 60 00` and the current block, no factory block) the entry id in the
+ reply is the only check, as for every other write there; not tried on that mouse.
  2. The write is sent once. A refusal or timeout throws `DPIButtonWriteError.notTaken`.
  3. The entry is read again. Anything but the written binding throws `.notReadBack`, and no
  second write follows.
@@ -1156,7 +1201,7 @@ leaves the button cycling DPI and says so in plain words (`dpiDriverModeErrorTex
  the keys can't be seen (the tap refused key events on the F20 mouse, Input Monitoring not in
  effect on the private-key mouse), a Reopen MacRazer MX button on the private-key mouse while
  Input Monitoring is missing or not yet applied (`dpiActionNeedsReopen`), and Retry / Read
- button assignment on errors.
+ button assignment on errors, with Restore DPI Cycle beside an `.unknownFunction` error.
 - **Credits.** The device-mode key and the private-key report format were learned from other
  open-source projects' documentation: OpenRazer, OpenSnek (gh123man), OpenSynapse and
  ergo-control. No code from them is used.
@@ -1581,7 +1626,7 @@ that path draws the content but needs an explicit size, since there is no window
 | `GestureDebugLog.swift` | Hidden `gestureDebugLog` default: a trace of gesture holds, F20 timing, pointer deltas, the mouse's HID reports (`GestureDebugHIDWatch`, needs Input Monitoring), the GATT characteristics, unsolicited Bluetooth notifications, read-only probes at connect, device-mode changes and private-key events in `~/Library/Logs/MacRazer MX/gesture.log`; never which key a keyboard typed (fork). |
 | `DragTiming.swift` | Hidden `dragTimingLog` default: how late the extra-button drags reach the tap and how long its callback takes, a `DRAGTIMING` line a second in `gesture.log` (`TapTimingWindow` and `TapEventClock`, pure), and `DefaultsKeyWatcher` for switches that act without a relaunch (fork). |
 | `MainThreadBusy.swift` | Hidden `dragTimingBusy` default: blocks the main thread on a bounded schedule, for `Scripts/stress-drag-test.sh` (fork). |
-| `DockSwipe.swift` | The trackpad's dock swipe from a mouse: the event format (`DockSwipe`), `SystemSwipe` and `SystemSwipeSlots`, the pure `DockSwipeTracker`, `DockSwipeOutput` and `DockSwipePoster`. Mission Control, App Exposé and Spaces follow the pointer in a gesture: CGEvent fields on macOS 26 and earlier, an attached IOHIDEvent on macOS 27 (fork). |
+| `DockSwipe.swift` | The trackpad's dock swipe from a mouse: the event format (`DockSwipe`), `SystemSwipe` and `SystemSwipeSlots`, the pure `DockSwipeTracker`, `DockSwipeOutput` and `DockSwipePoster`, `DockGestures` (the trackpad gesture settings the Dock goes by for Mission Control, App Exposé and the Spaces, and Natural scrolling). Mission Control, App Exposé and Spaces follow the pointer in a gesture: CGEvent fields on macOS 26 and earlier, an attached IOHIDEvent on macOS 27 (fork). |
 | `GestureRecognizer.swift` | `GestureDirection` and the pure `GestureRecognizer`: net movement of one hold to at most one swipe (fork). |
 | `RemapView.swift` | Button-config UI (inline + window), gesture editor, DPI button section, key recorder. |
 | `RemapWindowController.swift` | Standalone window host for the remap UI. |
@@ -1640,13 +1685,16 @@ Tests added by the fork, in `Tests/MacRazerTests/`:
 | `GestureRecognizerTests.swift` | The recogniser alone: threshold, dominant axis, one swipe per hold, net movement. |
 | `ButtonRemapperGestureTests.swift` | Gesture holds through `ButtonRemapper.handle`: swallowing, pausing, cancel rules, defaults, persistence, tap mask. |
 | `DpiButtonGestureTests.swift` | A gesture on the DPI button of a mouse using F20 (the Basilisk V3 X), driven by F20 and pointer moves. |
-| `DpiButtonPrivateKeyTests.swift` | The Cobra's DPI button in driver mode: report 4 parsing and the tracker, report 5's notifications, a gesture held on the long key, the short key as Click (None does nothing, DPI Cycle cycles once), DPI Cycle in a direction and inert elsewhere, other actions, resets, the watcher and its retry, what driver mode needs and when the permissions are looked at again, a new gesture and a saved one, the editor's choices and status texts. |
-| `DpiButtonUSBTests.swift` | The Cobra's DPI button on its cable: the device mode commands and captured answers, the change over a fake mouse, the book on that link, the software DPI cycle over USB, the key interface's matching and trace, and the Buttons page on a cable. |
+| `DpiButtonPrivateKeyTests.swift` | The Cobra's DPI button in driver mode: report 4 parsing and the tracker, report 5's notifications, a gesture held on the long key, the short key as Click (None does nothing, DPI Cycle cycles once), DPI Cycle in a direction and inert elsewhere, other actions (on the short press and once on the long key's press), a disconnect's release, resets, Input Monitoring read at each look and not at each redraw, the watcher and its retry, what driver mode needs and when the permissions are looked at again, a new gesture and a saved one, the editor's choices and status texts. |
+| `DpiButtonUSBTests.swift` | The Cobra's DPI button on its cable: the device mode commands and captured answers, the change over a fake mouse, the book on that link, the software DPI cycle over USB, the key interface's matching and trace, the Buttons page on a cable, and the Bluetooth review fixes there (another action once on a long press, a new gesture on None, an unplug cancelling a swipe). |
+| `DpiButtonLongPressTests.swift` | The DPI button's long press as the hardware delivers it (two HID devices, each frame twice), on every mouse with private keys: an action fired once, nothing while the keys don't count, Hold on DPI Cycle once, driver mode checks during a swipe, a late copy after a disconnect, Input Monitoring read again after a change of mouse. |
 | `DpiDriverModeTests.swift` | When driver mode is read, written, retried and restored (`DpiDriverModeBook`), the settling checks and the notification checks after a wake, a disconnect dropping a pending restore, the Cobra's sleep and wake trace replayed, `DeviceModeChange.apply` with a mouse made of closures, and the error text. |
-| `DockSwipeTests.swift` | Dock swipes alone: which presets are system swipes, the tracker's dead zone, axis lock, sign, clamp, end versus cancel and velocity, the scale, the event fields, the poster's repeated end, the method by macOS version, the macOS 27 attached IOHIDEvent and its sign (those tests skip where the app does not use that method). |
-| `InteractiveSwipeTests.swift` | Interactive swipes through `ButtonRemapper.handle`: following a hold, other actions firing once, resets cancelling, and a swipe ended by the DPI button's release. |
+| `DockSwipeTests.swift` | Dock swipes alone: which presets are system swipes, the tracker's dead zone, axis lock, sign, clamp, end versus cancel and velocity, the scale, the event fields, the poster's repeated end, the method by macOS version, the macOS 27 attached IOHIDEvent and its sign (those tests skip where the app does not use that method), and the trackpad gesture settings read as the Dock reads them (`DockGestures`, pure). |
+| `DockSwipeReleaseTests.swift` | How a dock swipe ends as the button comes up, at 125 Hz and 1000 Hz, on either axis and on any screen and number of Spaces: a real return cancels, settling and nudging back ends with no velocity (`minimumBackSpeed`). |
+| `GestureSwipeAgreementTests.swift` | Thousands of seeded holds through the remapper: each ends as one swipe, one action or the click, as the running net movement says, with each trackpad gesture on or off. |
+| `InteractiveSwipeTests.swift` | Interactive swipes through `ButtonRemapper.handle`: following a hold, other actions firing once, resets cancelling (a quit and a disconnect included), each system swipe as a swipe or a shortcut by its trackpad gesture, and a swipe ended by the DPI button's release. |
 | `SystemSwipesFollowPointerTests.swift` | The setting that turns the following swipes off (`systemSwipesFollowPointer`): the default, each preset as a shortcut once at 50 points for a mouse button and the Cobra's long press, a change cancelling a swipe or ending a hold, the global saved key, the editor's text. |
-| `DpiCycleSoftwareBridgeTests.swift` | The DPI button's saved action and entry: confirmation and restore gating, the Cobra over Bluetooth only, the safe write path, error text. |
+| `DpiCycleSoftwareBridgeTests.swift` | The DPI button's saved action and entry: confirmation and restore gating, the Cobra over Bluetooth only, the safe write path, DPI Cycle written over a function MacRazer can't name and nothing else, error text and when Restore DPI Cycle is offered. |
 | `ForkIdentityTests.swift` | Bundle ID and name everywhere they are written, the "MacRazer MX" data folder, no Worker, updates off, links to the fork. Fails if an upstream merge brings upstream's values back. |
 
 The fork also changed `CrashReportTests`, `DeviceReportOutputTests`, `IssueReportTests`,

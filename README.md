@@ -317,7 +317,10 @@ moving and the **Click** action runs.
   these four presets don't type a shortcut. MacRazer MX sends the same kind of swipe events a
   trackpad does, so the Spaces transition, Mission Control or App Exposé moves with the pointer
   while you hold the button, and finishes or snaps back when you release. A flick finishes it
-  even if it hasn't gone far; moving back to where you started cancels it.
+  even if it hasn't gone far; moving back to where you started cancels it. Settling and then
+  nudging back a point or two before letting go doesn't: only coming back at 100 points per
+  second or more cancels, so a swipe that is nearly done still finishes. Quitting MacRazer MX
+  during a swipe snaps it back.
   - Nothing happens until the pointer has moved 12 points. Then the stronger axis is locked for
     the rest of the hold, as on a trackpad. A hold that starts towards another action can still
     turn into a swipe until that action fires at 50 points.
@@ -328,11 +331,15 @@ moving and the **Click** action runs.
     start: you can take it back, but not turn it into something else. With the defaults, a
     swipe up taken back down stops at the start rather than opening Launchpad, and with the
     default Spaces the desktop moves with the pointer.
-  - **App Exposé** follows the pointer only while its trackpad gesture is on (System Settings ›
-    Trackpad › More Gestures › App Exposé, off out of the box): the Dock ignores the swipe
-    otherwise, which is what happened on a real Mac with it off. While it is off, App Exposé in
-    a slot is the ⌃↓ shortcut, fired once at 50 points. MacRazer MX reads that setting
-    (`showAppExposeGestureEnabled` in `com.apple.dock`) each time you press the button.
+  - **Each one needs its trackpad gesture.** The Dock ignores the swipe while its gesture is
+    off in System Settings › Trackpad › More Gestures: Mission Control, Swipe between
+    full-screen applications for the Spaces, and App Exposé, which is off out of the box. That
+    is what happened on a real Mac with each of them off. While one is off, its preset in a
+    slot is its keyboard shortcut (⌃↑, ⌃←, ⌃→ or ⌃↓), fired once at 50 points. MacRazer MX reads
+    these settings each time you press the button, the way the Dock reads them:
+    `showMissionControlGestureEnabled` and `showAppExposeGestureEnabled` in `com.apple.dock`,
+    and `com.apple.trackpad.threeFingerHorizSwipeGesture` or `fourFingerHorizSwipeGesture` set
+    to 2 in this Mac's global domain (`defaults -currentHost read -g`) for the Spaces.
   - How far you have to move scales with the screen under the pointer: about one screen width
     for a Space, and the screen's height for Mission Control. These numbers are untuned
     starting points.
@@ -352,10 +359,13 @@ moving and the **Click** action runs.
   - **Tested on real hardware**, on macOS 26.3: the Spaces animation follows the pointer for
     horizontal swipes, and a vertical swipe was driven. App Exposé as a swipe did nothing there
     with its trackpad gesture off, hence the fallback above. On macOS 27.2.1 the Spaces and
-    Mission Control swipes follow the pointer too. Not yet tried on macOS 27: App Exposé as a
-    swipe with its trackpad gesture on, and Natural scrolling turned off. The attached-event
-    tests run only on macOS 27 and later with the calls present, and skip elsewhere; an
-    independent review measured no leak building 200,000 attached events.
+    Mission Control swipes follow the pointer too, and did nothing with their trackpad gestures
+    off. Falling back to the shortcuts then is covered by unit tests but not yet tried on the
+    mouse, and so are the end that ignores a nudge back, a hold turning towards a swipe before
+    another action fires, and a quit cancelling a swipe. Not yet tried on macOS 27: App Exposé
+    as a swipe with its trackpad gesture on, and Natural scrolling turned off. The
+    attached-event tests run only on macOS 27 and later with the calls present, and skip
+    elsewhere; an independent review measured no leak building 200,000 attached events.
   - **Turning it off.** The gesture editor has a checkbox, "Mission Control and Spaces follow
     the pointer", on by default and shown only where macOS can do these swipes. Off, in a
     gesture Mission Control, App Exposé and the two Space presets fire once as their keyboard
@@ -423,9 +433,10 @@ stops acting on the DPI button and reports it as "private keys" in HID input rep
 #### What you get on the Cobra over Bluetooth
 
 - **Gesture: hold the button until the gesture starts (about a second), then swipe.** It is a
-  true hold that lasts until you release. Mission Control and the Spaces follow the pointer as
-  in [Gesture mode](#gesture-mode) (App Exposé too, with its trackpad gesture on), and other
-  actions, Launchpad among them, fire once. A new DPI gesture has the same swipes as any other.
+  true hold that lasts until you release. Mission Control, the Spaces and App Exposé follow the
+  pointer as in [Gesture mode](#gesture-mode), each while its trackpad gesture is on, and other
+  actions, Launchpad among them, fire once. If the mouse disconnects during a swipe, the swipe
+  snaps back. A new DPI gesture has the same swipes as any other.
 - **A short press** runs the gesture's **Click** slot, where **DPI Cycle** and **None** are
   separate choices. With DPI Cycle, MacRazer MX cycles the DPI stage itself, because in driver
   mode the firmware no longer does: it reads the stage table, moves to the next stage (the
@@ -442,7 +453,8 @@ stops acting on the DPI button and reports it as "private keys" in HID input rep
 - **Other software actions** on the DPI button (a media key, Double Click, Launchpad, a key
   the mouse can't type) fire on the short press, and on a long press as soon as the mouse
   recognises it, about a second in, while you still hold the button: once, and not again
-  when you let go.
+  when you let go. The long press here, and a swipe snapping back when the mouse disconnects,
+  are covered by unit tests and not yet tried on the mouse.
 - **Functions the mouse carries out itself** in normal mode (an onboard keyboard shortcut or
   mouse button in entry `0x60`, or DPI Cycle) still work, with or without the app, and don't
   need driver mode.
@@ -504,13 +516,17 @@ How the rest works (both mice):
   while an action is set (not with ⌘, ⌃, ⌥ or ⇧ held). The Basilisk keeps the hold behaviour
   for its gesture through F20. Driver mode is not enabled there: it is unverified on that
   mouse, and another project reported Bluetooth instability writing the device mode on it.
-- **Safety.** Before every write the app reads the entry, and if it can't confirm that the entry
-  is the DPI button, or doesn't recognise what is saved there, it writes nothing. After a write
-  it reads the entry back and reports a failure if it differs. **DPI Cycle (default)** writes
-  the factory function back. The write goes to the mouse's onboard profile 1, so the app only
-  writes while the mouse is on that profile and asks you to switch to it otherwise. The device
-  mode is the only other thing written for the DPI button: `01 02 00 00` can only be built
-  from the normal and driver modes, and only for mice with private keys.
+- **Safety.** Before every write the app reads the entry, and if it can't confirm that the
+  entry is the DPI button, or doesn't recognise what is saved there, it writes nothing. The one
+  exception: when the entry is the DPI button's but holds a function the app can't name (a
+  macro another app saved, say), it still writes **DPI Cycle (default)** over it, and nothing
+  else, so the button can always get its own function back; the Buttons page offers this as
+  **Restore DPI Cycle** beside the error. Covered by unit tests, not tried on a mouse. After a
+  write it reads the entry back and reports a failure if it differs. **DPI Cycle (default)**
+  writes the factory function back. The write goes to the mouse's onboard profile 1, so the app
+  only writes while the mouse is on that profile and asks you to switch to it otherwise. The
+  device mode is the only other thing written for the DPI button: `01 02 00 00` can only be
+  built from the normal and driver modes, and only for mice with private keys.
 - **Gesture trace.** If a gesture misbehaves, run
   `defaults write com.cortinadev.macrazer-mx gestureDebugLog -bool true` and relaunch. The app
   then writes a trace to `~/Library/Logs/MacRazer MX/gesture.log` of gesture holds, F20 timing
@@ -525,16 +541,19 @@ How the rest works (both mice):
   `defaults delete com.cortinadev.macrazer-mx gestureDebugLog`.
 - **On the USB cable (Cobra HyperSpeed only).** Plugged in by cable, the Cobra's DPI button
   works through the same driver mode, with the same actions, gestures and Hold slot as over
-  Bluetooth. The mode is set with a different command, but the keys it reports are the same
-  (`0x52` short press, `0xD2` long press). The difference is that nothing is written to the
-  button's entry over USB: **DPI Cycle (default)** is the firmware's own, and every other
-  choice, a mouse button or a keyboard shortcut included, is carried out by MacRazer MX and
-  needs it running with Accessibility and Input Monitoring. Tried on a real Cobra on its
+  Bluetooth: another action also fires on a long press, and unplugging the cable during a
+  swipe snaps it back. The mode is set with a different command, but the keys it reports are
+  the same (`0x52` short press, `0xD2` long press). The difference is that nothing is written
+  to the button's entry over USB: **DPI Cycle (default)** is the firmware's own, and every
+  other choice, a mouse button or a keyboard shortcut included, is carried out by MacRazer MX
+  and needs it running with Accessibility and Input Monitoring. Tried on a real Cobra on its
   cable (macOS 27.2.1): short press, long press and hold and swipe work, and driver mode
   stayed on across the app's 30-second checks. **Not verified:** what happens to driver mode
   when you unplug the cable and the mouse moves to the dongle, sleep and wake on the cable,
   and whether the "DPI Cycle (default)" label is right on the cable if you had written
-  another function to the button over Bluetooth (the entry can't be read over USB).
+  another function to the button over Bluetooth (the entry can't be read over USB). The
+  review fixes on the cable (another action on a long press, an unplug cancelling a swipe)
+  are covered by unit tests and not yet tried on the mouse.
 - **Not supported:** the 2.4 GHz dongle (`0x00DB`), where nothing has been tried, and the
   Basilisk V3 X on the cable or the dongle, where the firmware handles the DPI button onboard.
 - **Credits.** The device-mode key and the private-key report format were learned from other

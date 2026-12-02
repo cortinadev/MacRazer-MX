@@ -18,8 +18,8 @@ import Darwin
 /// - **macOS 27** ignores those fields. It reads an IOHIDEvent of the dock swipe type attached
 ///   to one event a frame (`HIDPayload`), made and attached with private IOKit and SkyLight
 ///   calls looked up at run time (`AttachedEvent`). When one of them is missing, `isSupported`
-///   is false and the four presets fall back to their keyboard shortcuts. This method has not
-///   yet been tried on a real Mac by this project.
+///   is false and the four presets fall back to their keyboard shortcuts. Tried on macOS
+///   27.2.1, where the Spaces and Mission Control swipes follow the pointer this way.
 ///
 /// Both formats were learned from Mac Mouse Fix and cross-checked against other open-source
 /// apps that post them, the macOS 27 sign against OpenLogi's tests on real hardware (see
